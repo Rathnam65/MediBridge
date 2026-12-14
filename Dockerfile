@@ -18,6 +18,7 @@ COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
 COPY --chown=medibridge:medibridge backend /app/backend
+COPY --chown=medibridge:medibridge alembic.ini /app/alembic.ini
 COPY --chown=medibridge:medibridge frontend /app/frontend
 COPY --chown=medibridge:medibridge data /app/data
 COPY --chown=medibridge:medibridge release-approvals.example.json /app/release-approvals.example.json
