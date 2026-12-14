@@ -716,6 +716,8 @@ async function restoreSession(){
     classroomModeEnabled=demo.enabled;
     const publicDemoEntry=$('#publicDemoEntry')||$('#enterPublicDemo');
     if(publicDemoEntry)publicDemoEntry.hidden=!demo.enabled;
+    const authConfig=await api('/api/auth/config');
+    $('#signupTab').hidden=!authConfig.public_signup_enabled;
     const response=await fetch('/api/auth/me');
     if(!response.ok){
       showAuthentication();

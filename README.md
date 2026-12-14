@@ -67,17 +67,18 @@ The included Caddy reverse proxy obtains and renews HTTPS certificates automatic
 
 For local development, follow the Python setup in the “Run locally” section; it uses `127.0.0.1:8000` and does not require Docker or a domain.
 
-## Deploy the guide demo on Render
+## Publish the synthetic preview on Render Free
 
-The free Render web service has ephemeral local storage, so this deployment uses managed PostgreSQL (Neon Free) instead of SQLite. The repository's `render.yaml` provisions the free Render web service and marks `DATABASE_URL` as a secret that must be supplied in the dashboard.
+The Render Blueprint provisions a free web service. Render Free web services have ephemeral local storage, so this setup uses Neon Free PostgreSQL for persistent accounts and cases instead of SQLite. The Blueprint deliberately does not create a paid Render database; it prompts for `DATABASE_URL` as a secret. Public signup is enabled, so anyone can create an account. This is not an invitation or hospital authorization system.
 
-1. Create a Neon Postgres project in the same region where possible. Copy its pooled connection string (`postgresql://...`) from the Neon dashboard.
-2. Push this repository to GitHub and create a Render **Blueprint** from it.
-3. In the Render service environment, set `DATABASE_URL` to the Neon connection string. Production always requires PostgreSQL and public self-signup is hard-disabled. These fail-closed safeguards cannot be overridden with environment variables. Never commit the URL or put it in a public log.
-4. Deploy. The application applies the checked-in Alembic schema migration during startup; `/api/health` verifies app/database connectivity.
-5. Test the database connection, login/logout, session expiry, account isolation, uploads, and persistence across a redeploy before sharing the URL. Production signup intentionally returns 403 until a verified hospital-admin and coder-invitation workflow is implemented; do not turn public signup on as a workaround. Keep `CLINICAL_DATA_APPROVED=false` and `SYNTHETIC_DEMO_ENABLED=true`.
+1. Create a Neon PostgreSQL project, preferably in a nearby region, and copy its pooled connection URL.
+2. Push the repository to GitHub, then create or sync a Render **Blueprint** from the repository. The Blueprint sets production mode, requires PostgreSQL, enables public signup, leaves clinical analysis disabled, and enables the synthetic preview. `PUBLIC_SIGNUP_ENABLED=true` is now honored in production.
+3. Add the Neon URL as `DATABASE_URL` in the Render service's secret environment variables. Never commit the URL or paste it into chat or public logs.
+4. Deploy. On startup, the app applies the checked-in Alembic migrations; `/api/health` checks both the app and database.
+5. After deployment, anyone can create an account using the public signup form and sign in. The operator-only `python scripts/provision_account.py` tool remains available for accounts that need to be provisioned directly.
+6. Verify public registration, sign-in, logout, session expiry, account isolation, and saved-case persistence after deployment before sharing the public URL.
 
-The application still supports local SQLite in development. Local account and case data is stored in the computer's application-data directory as described above; hosted deployments use their configured PostgreSQL database instead. The local database is not automatically copied to Neon. Do not use patient information in this research demo. Neon Free is intended for prototypes, can scale to zero, and has limited recovery/backup capabilities. Before deploying, arrange and test a separate backup/restore process for the selected account and retain copies outside the database provider. Hospital organizations, invitation-based enrollment, MFA, and organization-scoped audit/access controls are not yet implemented. Neither this free configuration nor the demo is suitable for real patient data or production clinical use. Render Free services can spin down and have no persistent local disk.
+The free web service and Neon database are separate services; local SQLite accounts are not copied to Neon. Neon Free is intended for prototypes, can scale to zero, and has limited recovery/backup capabilities. Arrange and test a separate backup/restore process. Public signup does not verify hospital affiliation or authorization; hospital organizations, invitations, MFA, and organization-scoped audit/access controls are not implemented. This free configuration is not suitable for real patient data or clinical use. Do not submit patient information.
 
 ## Privacy and production readiness
 

@@ -10,6 +10,32 @@ from backend import main
 from backend.main import app
 
 
+def test_auth_configuration_reports_public_signup_setting(monkeypatch):
+    monkeypatch.setitem(main.settings, 'public_signup_enabled', False)
+    with TestClient(app) as client:
+        response = client.get('/api/auth/config')
+    assert response.status_code == 200
+    assert response.json() == {'public_signup_enabled': False}
+
+
+def test_production_public_signup_can_be_enabled(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, 'DB', tmp_path / 'production-signup.db')
+    monkeypatch.setitem(main.settings, 'app_env', 'production')
+    monkeypatch.setitem(main.settings, 'public_signup_enabled', True)
+    database.init_db()
+
+    with TestClient(app) as client:
+        config = client.get('/api/auth/config')
+        signup = client.post('/api/auth/signup', json={
+            'full_name': 'Public Coder',
+            'email': 'public-coder@example.org',
+            'password': 'correct-horse-battery-1',
+        })
+
+    assert config.json() == {'public_signup_enabled': True}
+    assert signup.status_code == 200
+
+
 def test_authentication_and_case_ownership_are_enforced(tmp_path, monkeypatch):
     monkeypatch.setattr(database, 'DB', tmp_path / 'medibridge-test.db')
     monkeypatch.setitem(main.settings, 'clinical_data_approved', True)

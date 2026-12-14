@@ -44,8 +44,6 @@ def get_settings() -> dict:
         "PUBLIC_SIGNUP_ENABLED",
         "false" if app_env == "production" else "true",
     ).lower() in {"1", "true", "yes", "on"}
-    if app_env == "production":
-        public_signup_enabled = False
     require_postgres = (
         app_env == "production"
         or os.getenv("REQUIRE_POSTGRES", "false").lower()

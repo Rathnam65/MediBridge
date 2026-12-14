@@ -1030,7 +1030,7 @@ def test_app_settings_are_loaded_from_environment(monkeypatch):
     assert settings["analysis_gate_reasons"]
     assert settings["database_url"].startswith("postgresql://")
     assert settings["require_postgres"] is True
-    assert settings["public_signup_enabled"] is False
+    assert settings["public_signup_enabled"] is True
 
 
 def test_default_database_path_uses_local_app_data(monkeypatch, tmp_path):
@@ -1083,7 +1083,7 @@ def test_render_blueprint_uses_free_web_service_and_secret_postgres_url():
     assert "disk" not in service
     assert variables["DATABASE_URL"]["sync"] is False
     assert variables["REQUIRE_POSTGRES"]["value"] == "true"
-    assert variables["PUBLIC_SIGNUP_ENABLED"]["value"] == "false"
+    assert variables["PUBLIC_SIGNUP_ENABLED"]["value"] == "true"
     assert variables["CLINICAL_DATA_APPROVED"]["value"] == "false"
     assert variables["SYNTHETIC_DEMO_ENABLED"]["value"] == "true"
 

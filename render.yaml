@@ -18,7 +18,7 @@ services:
       - key: REQUIRE_POSTGRES
         value: "true"
       - key: PUBLIC_SIGNUP_ENABLED
-        value: "false"
+        value: "true"
       - key: CLINICAL_DATA_APPROVED
         value: "false"
       - key: SYNTHETIC_DEMO_ENABLED

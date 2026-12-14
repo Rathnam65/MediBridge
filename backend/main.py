@@ -273,6 +273,10 @@ def signup(payload: SignupRequest, response: Response):
     set_session_cookie(response,token)
     return {'user':public_user(user)}
 
+@app.get('/api/auth/config')
+def auth_config():
+    return {'public_signup_enabled':settings['public_signup_enabled']}
+
 @app.post('/api/auth/login')
 def login(payload: LoginRequest, response: Response):
     email=payload.email.strip().lower()
