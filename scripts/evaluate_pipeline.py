@@ -15,7 +15,6 @@ from backend.services.clinical_nlp.extraction import extract_clinical_context
 from backend.services.evaluation.coding_accuracy import evaluate_coding_accuracy
 from backend.services.pipeline import CODES
 from backend.services.retrieval.rag import retrieve
-from backend.services.workflow.graph import run_analysis_workflow
 
 DEFAULT_FIXTURE = BASE / "tests" / "fixtures" / "evaluation_cases.json"
 
@@ -41,7 +40,7 @@ def evaluate(fixture_path=DEFAULT_FIXTURE):
     cases = [EvaluationCase.model_validate(item) for item in source["cases"]]
     expected_tp = expected_fp = expected_fn = 0
     precision_sum = recall_sum = f1_sum = latency_sum = 0.0
-    retrieval_hits = retrieval_total = workflow_completed = workflow_errors = abstentions = 0
+    retrieval_hits = retrieval_total = 0
     tracemalloc.start()
     for case in cases:
         started = time.perf_counter()
@@ -64,16 +63,6 @@ def evaluate(fixture_path=DEFAULT_FIXTURE):
             retrieval_hits += len(
                 set(case.expected_codes) & {item["code"] for item in retrieval["results"]}
             )
-        try:
-            workflow = run_analysis_workflow(
-                case.documented_text,
-                {"recommendations": []},
-            )
-            workflow_completed += 1
-            abstentions += workflow.get("model_status") in {"unconfigured", "unavailable"}
-        except Exception:
-            workflow_errors += 1
-            raise
     _, peak_memory = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     micro_precision = expected_tp / (expected_tp + expected_fp) if expected_tp + expected_fp else 0.0
@@ -93,11 +82,6 @@ def evaluate(fixture_path=DEFAULT_FIXTURE):
         },
         "retrieval_recall_at_10": retrieval_hits / retrieval_total if retrieval_total else None,
         "retrieval_labeled_codes": retrieval_total,
-        "workflow": {
-            "completed": workflow_completed,
-            "errors": workflow_errors,
-            "model_unavailable_or_unconfigured": abstentions,
-        },
         "runtime": {
             "mean_context_extraction_seconds": latency_sum / len(cases),
             "peak_traced_memory_bytes": peak_memory,

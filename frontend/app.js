@@ -1,4 +1,4 @@
-const meta={dashboard:['WORKSPACE','Dashboard'],analysis:['CLASSROOM REVIEW','Review Workspace'],cases:['CASE MANAGEMENT','Cases'],knowledge:['KNOWLEDGE LAYER','Code Knowledge'],agents:['LANGGRAPH PIPELINE','Review Workflow'],activity:['AUDIT TRAIL','Activity'],settings:['WORKSPACE','Settings'],result:['ANALYSIS RESULT','Recommendation Review']};
+const meta={dashboard:['WORKSPACE','Dashboard'],analysis:['DOCUMENT REVIEW','Review Workspace'],cases:['CASE MANAGEMENT','Cases'],knowledge:['KNOWLEDGE LAYER','Code Knowledge'],activity:['AUDIT TRAIL','Activity'],settings:['WORKSPACE','Settings'],result:['ANALYSIS RESULT','Recommendation Review']};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let currentCase=null, caseStatus='All', casePage=1;
 let caseRecords=[];
@@ -40,6 +40,9 @@ function initials(name){
 async function enterWorkspace(user){
   demoMode=false;
   $('#appShell').classList.remove('public-demo');
+  $('#analysisBadge').hidden=true;
+  $('#analysisSaveNote').hidden=false;
+  $('#analysis .heading p').textContent='Review extracted information and catalog-matched code candidates.';
   $('#sidebar').hidden=false;
   $('#sidebar nav').hidden=false;
   $('.notification-wrap').hidden=false;
@@ -59,8 +62,10 @@ function enterPublicDemo(){
   demoMode=true;
   fictionalOnlyAnalysis=true;
   $('#appShell').classList.add('public-demo');
-  $('#analysis .heading p').textContent='Research demo only — not clinically validated or for clinical use.';
-  authenticatedUser={full_name:'Guest demonstrator'};
+  $('#analysis .heading p').textContent='Not for clinical use. Recommendations require qualified coder review.';
+  $('#analysisBadge').hidden=false;
+  $('#analysisBadge').textContent='Fictional data only';
+  authenticatedUser={full_name:'Preview user'};
   workspaceSettings={show_evidence:true,review_notifications:false};
   $('#authScreen').hidden=true;
   $('#appShell').hidden=false;
@@ -68,28 +73,10 @@ function enterPublicDemo(){
   $('.notification-wrap').hidden=true;
   $('#help').hidden=true;
   $('.user').hidden=true;
-  $('#analysisAvailability').textContent="Guest results aren't saved. Sign in to save cases.";
-  $('#analysisSaveNote').textContent='Sign in to save cases.';
+  $('#analysisAvailability').textContent='Preview results are not saved.';
+  $('#analysisSaveNote').hidden=true;
   $('#analyze').disabled=false;
   showPage('analysis');
-}
-const graphNodeDefaults=[
-  {id:'parse',name:'Context extraction',detail:'Extract clinical mentions and context.'},
-  {id:'retrieve',name:'Catalog retrieval',detail:'Search configured coding references.'},
-  {id:'reason',name:'Optional model reasoning',status:'skipped',detail:'No local model ranking has been performed yet.'},
-  {id:'validate',name:'Review validation',detail:'Apply review rules and preserve human oversight.'}
-];
-function workflowGraphMarkup(workflow={}){
-  const nodes=Array.isArray(workflow.nodes)&&workflow.nodes.length?workflow.nodes:graphNodeDefaults;
-  return nodes.map((node,index)=>{
-    const status=node.status||'ready';
-    const label=status==='complete'?'Complete':status==='skipped'?'Not configured':status==='warning'?'Attention':'Ready';
-    return `<div class="graph-node ${escapeHtml(status)}"><span class="graph-node-number">${String(index+1).padStart(2,'0')}</span><div class="graph-node-copy"><div><b>${escapeHtml(node.name)}</b><span class="graph-node-status">${escapeHtml(label)}</span></div><small>${escapeHtml(node.detail||graphNodeDefaults[index]?.detail||'Workflow node')}</small></div></div>${index<nodes.length-1?'<div class="graph-edge" aria-hidden="true"></div>':''}`;
-  }).join('')+`<div class="graph-handoff"><span class="graph-handoff-icon">↗</span><div><b>Required human review</b><small>Outside the automated graph. Verify every recommendation; none is approved automatically.</small></div></div>`;
-}
-function renderWorkflowGraph(workflow={}){
-  const graph=$('#analysis .workflow');
-  if(graph)graph.innerHTML=workflowGraphMarkup(workflow);
 }
 async function submitAuth(event,endpoint){
   event.preventDefault();
@@ -114,8 +101,8 @@ async function submitAuth(event,endpoint){
 async function loadAnalysisGate(){
   if(demoMode){
     fictionalOnlyAnalysis=true;
-    $('#analysisAvailability').textContent="Guest results aren't saved. Sign in to save cases.";
-    $('#analysisSaveNote').textContent='Sign in to save cases.';
+    $('#analysisAvailability').textContent='Preview results are not saved.';
+    $('#analysisSaveNote').hidden=true;
     $('#analyze').disabled=false;
     return;
   }
@@ -127,12 +114,12 @@ async function loadAnalysisGate(){
     fictionalOnlyAnalysis=!health.clinical_data_enabled&&classroomModeEnabled;
     $('#analyze').disabled=!health.clinical_data_enabled&&!fictionalOnlyAnalysis;
     $('#analysisAvailability').textContent=health.clinical_data_enabled
-      ?'Clinical-document analysis is enabled by recorded deployment approval. Use fictional examples for this class demo.'
+      ?'Document analysis is enabled for this deployment. Use only data approved for this workspace.'
       :fictionalOnlyAnalysis
-        ?'Clinical analysis is disabled. Fictional practice cases are saved to your Cases workspace.'
+        ?'Clinical analysis is unavailable. Use fictional information only; submitted analyses are saved in Cases.'
         :'Analysis is unavailable until deployment approval is recorded.';
     $('#analysisSaveNote').textContent=fictionalOnlyAnalysis
-      ?'Fictional practice cases are saved to your Cases workspace.'
+      ?'Fictional-data analyses are saved in Cases.'
       :'Analysis results are saved to your signed-in Cases workspace.';
   }catch(error){
     $('#analysisAvailability').textContent=`Analysis gate status unavailable: ${error.message}`;
@@ -192,7 +179,7 @@ async function saveWorkspaceFromUI(){
 }
 function toast(t,m){if(workspaceSettings?.review_notifications===false&&!/failed|error|unavailable/i.test(t))return;const el=$('#toast');el.textContent=t+(m?' — '+m:'');el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2600)}
 function modal(t,m){$('#modalTitle').textContent=t;$('#modalText').textContent=m;$('#modal').classList.add('show')}
-function showPage(name){if(demoMode&&!['analysis','result'].includes(name))name='analysis';$$('.page').forEach(x=>x.classList.remove('active'));$('#'+name).classList.add('active');$$('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===name));if(meta[name]){$('#kicker').textContent=meta[name][0];$('#title').textContent=meta[name][1]}$('#sidebar').classList.remove('open'); if(name==='dashboard')loadDashboard();if(name==='cases')loadCases();if(name==='knowledge'){loadCodes();loadCatalogStatus()}if(name==='agents')loadAgents();if(name==='activity')loadActivity();}
+function showPage(name){if(demoMode&&!['analysis','result'].includes(name))name='analysis';$$('.page').forEach(x=>x.classList.remove('active'));$('#'+name).classList.add('active');$$('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===name));if(meta[name]){$('#kicker').textContent=meta[name][0];$('#title').textContent=meta[name][1]}$('#sidebar').classList.remove('open'); if(name==='dashboard')loadDashboard();if(name==='cases')loadCases();if(name==='knowledge'){loadCodes();loadCatalogStatus()}if(name==='activity')loadActivity();}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b){showPage(b.dataset.page)}});$('#hamb').onclick=()=>{const open=$('#sidebar').classList.toggle('open');$('#hamb').setAttribute('aria-expanded',String(open))};
 function apiErrorMessage(detail,fallback='Request failed'){
   if(typeof detail==='string'&&detail.trim())return detail;
@@ -248,7 +235,6 @@ async function loadDashboard(){
       const counts=recommendationCounts(item.recommendations);
       return `<tr><td><button class="case-id-link case-open" type="button" data-id="${escapeHtml(item.id)}">${escapeHtml(item.id)}</button><span class="sub">${escapeHtml(new Date(item.created_at).toLocaleString())}</span></td><td>${escapeHtml(documentLabel(item.document_name))}</td><td><span class="code-counts"><b>ICD ${counts.icd}</b><b>HCPCS ${counts.hcpcs}</b></span></td><td><span class="confidence ${item.overall_confidence>=90?'high':'medium'}">${escapeHtml(item.overall_confidence)}%</span></td><td><span class="status ${item.status==='Validated'?'approved':item.status==='Pending'?'pending':'review'}">${escapeHtml(caseStatusLabel(item.status))}</span></td></tr>`;
     }).join(''):'<tr><td colspan="5" class="case-state"><b>No cases to display</b><span>Start a new analysis to create a case for review.</span></td></tr>';
-    loadAgentsMini();
   }catch(error){toast('Dashboard error',error.message)}
 }
 async function loadNotifications(){
@@ -269,7 +255,6 @@ async function loadNotifications(){
       :'<p class="notification-empty">No open cases assigned to you.</p>';
   }catch(error){toast('Notifications unavailable',error.message)}
 }
-async function loadAgentsMini(){try{const stages=await api('/api/agents');$('#agentMini').innerHTML=stages.map((stage,index)=>`<div class="agent-mini"><span class="n">${String(index+1).padStart(2,'0')}</span><span class="a ${index===0?'blue':index===stages.length-1?'green':'purple'}">${escapeHtml(stage.id)}</span><div><b>${escapeHtml(stage.name)}</b><small>${escapeHtml(stage.role)}</small></div></div>`).join('')}catch(error){toast('Workflow error',error.message)}}
 function renderCaseSummary(){
   const counts={
     total:caseRecords.length,
@@ -314,7 +299,7 @@ function renderCaseList(){
     const title=isEmpty?'No cases yet':'No cases match these filters';
     const detail=isEmpty
       ?'Start an analysis to create a case for coder review.'
-      :'Try a different search or clear the selected status filter.';
+      :'Change the search terms or clear the selected status filter.';
     table.innerHTML=`<tr><td colspan="8" class="case-state"><b>${title}</b><span>${detail}</span>${isEmpty?'<button class="primary" data-page="analysis" type="button">Start an analysis</button>':'<button class="secondary" data-case-action="clear-filters" type="button">Clear filters</button>'}</td></tr>`;
   }
   const pagination=$('#casePagination');
@@ -424,7 +409,7 @@ async function loadCodes(q=$('#codeSearch').value,append=false){
     const visible=page.slice(0,codePageSize);
     if(!append)$('#codes').replaceChildren();
     appendCodeCards(visible);
-    if(!append&&!visible.length)showCodeEmpty('No matching codes','Try a different code, description, or clinical term.');
+    if(!append&&!visible.length)showCodeEmpty('No matching codes','Change the code, description, or clinical term and search again.');
     codeSearchOffset+=visible.length;
     $('#codeCount').textContent=codeSearchOffset?`${codeSearchOffset} matching code${codeSearchOffset===1?'':'s'}`:'';
     $('#codeMore').hidden=page.length<=codePageSize;
@@ -441,7 +426,6 @@ $('#codeSearch').addEventListener('input',event=>{
   if($('#codeBtn').disabled)loadCodes('');
 });
 $('#codeSearch').addEventListener('keydown',event=>{if(event.key==='Enter')loadCodes(event.target.value)});
-async function loadAgents(){try{const stages=await api('/api/agents');$('#agentsGrid').innerHTML=stages.map((stage,index)=>`<div class="agent-card"><div class="agent-top"><div class="big ${index===0?'mi-blue':index===stages.length-1?'mi-green':'mi-purple'}">${String(index+1).padStart(2,'0')}</div></div><span class="id">${escapeHtml(stage.role)}</span><h2>${escapeHtml(stage.name)}</h2><p>${escapeHtml(stage.description)}</p><div class="chips">${stage.tools.map(tool=>`<span>${escapeHtml(tool)}</span>`).join('')}</div></div>`).join('')}catch(error){toast('Workflow error',error.message)}}
 async function loadActivity(){try{const a=await api('/api/activity');$('#activityList').innerHTML=a.map(x=>`<div class="activity-row"><span class="act ${x.kind==='decision'?'mi-green':x.kind==='analysis'?'mi-blue':'mi-purple'}">${x.kind==='decision'?'✓':x.kind==='analysis'?'✦':'R'}</span><div><b>${escapeHtml(x.title)}</b><small>${escapeHtml(x.detail)}</small></div><time>${escapeHtml(new Date(x.created_at).toLocaleString())}</time></div>`).join('')}catch(e){toast('Activity error',e.message)}}
 const file=$('#file');$('#choose').onclick=()=>file.click();file.onchange=()=>{if(file.files[0])$('#filename').textContent='✓ '+file.files[0].name};$('#drop').ondragover=e=>{e.preventDefault()};$('#drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer.files[0]){file.files=e.dataTransfer.files;$('#filename').textContent='✓ '+file.files[0].name}};
 $('#analyze').onclick=async()=>{
@@ -450,16 +434,14 @@ $('#analyze').onclick=async()=>{
   const text=$('#text').value.trim();
   const selectedFile=file.files[0];
   if(!text&&!selectedFile){
-    status.textContent=fictionalOnlyAnalysis
-      ?'Analysis not started. Paste fictional text or choose a fictional document first.'
-      :'Analysis not started. Add text or choose a document first.';
-    toast(fictionalOnlyAnalysis?'Add a fictional example':'Add documentation',fictionalOnlyAnalysis?'Upload a fictional document or paste fictional text first.':'Upload a file or paste clinical text first.');
+    status.textContent='Analysis not started. Enter document text or select a file first.';
+    toast('Document required','Enter text or select a document before starting the analysis.');
     return;
   }
   const wasDisabled=button.disabled;
   button.disabled=true;
   button.setAttribute('aria-busy','true');
-  status.textContent='Analysis is running. Please wait while the workflow reviews your input.';
+  status.textContent='Analysis is running. Please wait while your input is reviewed.';
   try{
     let res;
     if(fictionalOnlyAnalysis&&demoMode){
@@ -521,11 +503,12 @@ function renderResult(c){
   currentCase=c;
   const recommendations=Array.isArray(c.recommendations)?c.recommendations:[];
   const counts=recommendationCounts(recommendations);
-  $('#resultSub').textContent=`Case ${c.id} · ${c.status}`;
+  $('#resultSub').textContent=c.demo_only
+    ?`Preview analysis · ${caseStatusLabel(c.status)}`
+    :`Case ${c.id} · ${c.status}`;
   $('#resultStatus').textContent=`Case status: ${caseStatusLabel(c.status)}`;
   const locations=(c.source_locations||[]).map(location=>location.page?`PDF page ${location.page}`:location.paragraph?`DOCX paragraph ${location.paragraph}`:'Document text');
   const sourceSummary=locations.length?` Source: ${[...new Set(locations)].join(', ')}.`:'';
-  const workflow=c.workflow||{};
   const gaps=Array.isArray(c.gaps)?c.gaps:[];
   $('#resultSummary').textContent=`${recommendations.length} candidate(s) · ${gaps.length} review flag(s). Text-match scores are not clinical accuracy.${sourceSummary}`;
   $('#overall').textContent=`${c.overall_confidence??0}% text-match score`;
@@ -534,9 +517,6 @@ function renderResult(c){
     ['HCPCS candidates',counts.hcpcs],
     ['Human review','Required']
   ].map(([label,value])=>`<div class="result-summary-card"><small>${escapeHtml(label)}</small><b>${escapeHtml(value)}</b></div>`).join('');
-  $('#workflowInfo').hidden=false;
-  $('#workflowInfo').innerHTML=`<div class="workflow-info-heading"><b>${escapeHtml(workflow.engine||'Analysis workflow')} execution</b><small>${escapeHtml(workflow.name||'Review pipeline')} · Retrieval: ${escapeHtml(workflow.retrieval_method||'lexical')} · Optional model: ${escapeHtml(workflow.model_status||'not reported')}${workflow.model_rationale?` · ${escapeHtml(workflow.model_rationale)}`:''}</small></div><div class="workflow result-workflow">${workflowGraphMarkup(workflow)}</div>`;
-  renderWorkflowGraph(workflow);
   $('#reviewFlags').hidden=gaps.length===0;
   $('#reviewFlags').innerHTML=gaps.length?`<b>Coder review flags</b><ul>${gaps.map(flag=>`<li>${escapeHtml(flag)}</li>`).join('')}</ul>`:'';
   const extracted=c.extracted||{};
@@ -570,7 +550,7 @@ function renderResult(c){
     decision.dataset.action='decision';
     decision.dataset.decision=c.status==='Validated'?'Review':'Validated';
     decision.dataset.caseId=c.id;
-    decision.textContent=c.status==='Validated'?'Reset demo review':'Mark demo example reviewed';
+    decision.textContent=c.status==='Validated'?'Reset review':'Mark as reviewed';
     decisionActions.append(decision);
   }else if(c.status!=='Validated'){
     const validate=document.createElement('button');
@@ -592,38 +572,52 @@ function renderResult(c){
     decisionActions.append(review);
   }
 }
-function printReport(record){
+$('#exportResult').addEventListener('click',()=>downloadReport(currentCase));
+async function downloadReport(record){
   if(!record)return;
-  const recommendations=Array.isArray(record.recommendations)?record.recommendations:[];
-  const extracted=record.extracted&&typeof record.extracted==='object'?record.extracted:{};
-  const mentions=(record.clinical_context?.mentions||extracted.context||[]).filter(item=>item&&typeof item==='object');
-  const list=values=>Array.isArray(values)?values.map(value=>`<li>${escapeHtml(value)}</li>`).join(''):'';
-  const extractedHtml=Object.entries(extracted).filter(([key])=>key!=='context').map(([key,values])=>`<section><h3>${escapeHtml(key)}</h3><ul>${list(values)}</ul></section>`).join('');
-  const mentionHtml=mentions.length?`<section><h2>Clinical mentions</h2>${mentions.map(item=>`<p><b>${escapeHtml(item.text||'')}</b> · ${escapeHtml(item.category||'Clinical mention')} · ${escapeHtml(item.assertion||'unclassified')} · ${escapeHtml(item.experiencer||'Patient')}<br><small>${escapeHtml(item.evidence||'')}</small></p>`).join('')}</section>`:'';
-  const recHtml=recommendations.length?recommendations.map(item=>{
-    const source=item.source||{};
-    const score=Math.round(Math.max(0,Math.min(1,Number(item.confidence??item.retrieval_score??0)))*100);
-    return `<article><div><span>${escapeHtml(item.type||'Catalog')}</span><b>${escapeHtml(item.code||'')}</b><strong>${score}% match</strong></div><h3>${escapeHtml(item.description||'')}</h3><p><b>Evidence:</b> ${escapeHtml(item.evidence||'Not provided')}</p><p><b>Source:</b> ${escapeHtml([source.catalog_type||item.type,source.catalog_version||item.catalog_version,source.source_file||item.source_file,source.source_location||item.source_location].filter(Boolean).join(' · ')||'Catalog reference')}</p>${(Array.isArray(item.instructions)?item.instructions:[]).length?`<p><b>Tabular instructions:</b> ${escapeHtml(item.instructions.map(instruction=>`${instruction.type}: ${instruction.text}`).join(' · '))}</p>`:''}</article>`;
-  }).join(''):'<p>No supported code candidates were found.</p>';
-  document.querySelector('#pdfReport')?.remove();
-  document.querySelector('#pdfReportStyles')?.remove();
-  const report=document.createElement('section');
-  report.id='pdfReport';
-  report.className='print-report';
-  report.innerHTML=`<header><h1>MediBridge · Coding review report</h1><div class="muted">Case ${escapeHtml(record.id||'')} · ${escapeHtml(record.status||'Pending')} · ${escapeHtml(documentLabel(record.document_name))}</div><div class="muted">${escapeHtml(record.created_at?new Date(record.created_at).toLocaleString():'')}</div></header><div class="summary"><span><b>${recommendationCounts(recommendations).icd}</b> ICD-10-CM</span><span><b>${recommendationCounts(recommendations).hcpcs}</b> HCPCS</span><span><b>${escapeHtml(record.overall_confidence??0)}%</b> text-match score</span><span><b>Required</b> human review</span></div><p class="notice"><b>Research prototype.</b> Recommendations and text-match scores are not clinical accuracy. A qualified coder must independently verify every recommendation. This report does not represent clinical approval.</p><section><h2>Extracted information</h2>${extractedHtml||'<p>No extracted information.</p>'}</section>${mentionHtml}<section><h2>Code recommendations</h2>${recHtml}</section><p class="muted">In the print dialog, choose Save as PDF. This report is generated locally and is not saved by MediBridge.</p>`;
-  const style=document.createElement('style');
-  style.id='pdfReportStyles';
-  style.textContent=`.print-report{display:none}@media print{body{margin:0!important;background:#fff!important}.print-report{display:block!important;max-width:900px;margin:0 auto;padding:24px;font:14px Arial,sans-serif;color:#20302c}.print-report header{border-bottom:2px solid #287267;padding-bottom:16px}.print-report h1{margin:0 0 6px}.print-report h2{font-size:17px;margin-top:24px}.print-report h3{font-size:14px}.print-report small,.print-report .muted{color:#64736c}.print-report .summary{display:flex;gap:24px;padding:14px;background:#f2f5f2;margin:16px 0}.print-report .notice{border:1px solid #99601d;background:#fbf1df;padding:12px}.print-report article,.print-report section{break-inside:avoid}.print-report article{border:1px solid #dce4df;border-radius:6px;padding:14px;margin:10px 0}.print-report article>div{display:flex;gap:12px;align-items:center}.print-report article>div strong{margin-left:auto}.print-report article>div b{font:600 16px monospace}.print-report li{margin:4px 0}body>*:not(#pdfReport){display:none!important}.print-report .notice{print-color-adjust:exact}}`;
-  document.head.append(style);
-  document.body.append(report);
-  const cleanup=()=>{
-    report.remove();
-    style.remove();
-  };
-  window.addEventListener('afterprint',cleanup,{once:true});
-  window.print();
+  const preview=record.demo_only===true;
+  const reportId=String(record.id||'Report').replace(/^DEMO-/,'');
+  const filename=`MediBridge-${preview?'Preview-':''}${reportId.replace(/[^A-Za-z0-9._-]/g,'_')}.pdf`;
+  try{
+    const response=await fetch(
+      preview?'/api/demo/report.pdf':`/api/cases/${encodeURIComponent(record.id)}/report.pdf`,
+      preview?{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          id:record.id,
+          demo_only:true,
+          source:record.source,
+          status:record.status,
+          document_name:record.document_name,
+          created_at:record.created_at,
+          overall_confidence:record.overall_confidence,
+          recommendations:record.recommendations,
+          extracted:record.extracted,
+          clinical_context:record.clinical_context,
+          gaps:record.gaps,
+        }),
+      }:{}
+    );
+    if(!response.ok){
+      const result=await response.json();
+      throw new Error(apiErrorMessage(result.detail,'PDF export failed.'));
+    }
+    const blob=await response.blob();
+    if(blob.type!=='application/pdf')throw new Error('The server did not return a PDF file.');
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('PDF downloaded',filename);
+  }catch(error){
+    toast('PDF export failed',error.message);
+  }
 }
-$('#exportResult').addEventListener('click',()=>printReport(currentCase));
   async function decide(id,status){  if(currentCase?.demo_only&&currentCase.id===id){currentCase.status=status;renderResult(currentCase);toast('Review updated','This decision exists only in the current browser session.');return}try{await api('/api/cases/'+id+'/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:status,note:'Coder action from MediBridge frontend.'})});const c=await api('/api/cases/'+id);renderResult(c);loadNotifications();if(status==='Validated')toast('Case updated','Coder review completed.');else if(status==='Review')toast('Case updated','Needs coder review.');else toast('Case updated','Returned to pending.')}catch(e){toast('Update failed',e.message)}}
 document.addEventListener('click',async e=>{
   const notification=e.target.closest('.notification-item');
@@ -661,8 +655,8 @@ document.addEventListener('click',async e=>{
   if(action?.dataset.action==='export-case'){
     action.closest('details')?.removeAttribute('open');
     const record=caseRecords.find(item=>item.id===action.dataset.caseId);
-    if(record)printReport(record);
-    else toast('Export unavailable','Refresh the case list and try again.');
+    if(record)downloadReport(record);
+    else toast('Export unavailable','Refresh the case list before exporting.');
     return;
   }
   const button=e.target.closest('.case-open');
@@ -711,7 +705,7 @@ $('#signOut').onclick=async()=>{
     switchAuthMode('login');
     showAuthentication('You have been signed out.');
   }catch{
-    toast('Sign out failed','Reconnect and retry to clear your server session.');
+    toast('Sign out failed','Reconnect and submit again to end your session.');
   }
 };
 
@@ -720,7 +714,8 @@ async function restoreSession(){
   try{
     const demo=await api('/api/demo/config');
     classroomModeEnabled=demo.enabled;
-    $('#publicDemoEntry').hidden=!demo.enabled;
+    const publicDemoEntry=$('#publicDemoEntry')||$('#enterPublicDemo');
+    if(publicDemoEntry)publicDemoEntry.hidden=!demo.enabled;
     const response=await fetch('/api/auth/me');
     if(!response.ok){
       showAuthentication();
@@ -733,8 +728,7 @@ async function restoreSession(){
     }
     await enterWorkspace(result.user);
   }catch{
-    showAuthentication('Unable to connect to MediBridge. Check the server and try again.');
+    showAuthentication('Unable to connect to MediBridge. Check the server connection and refresh the page.');
   }
 }
 restoreSession();
-renderWorkflowGraph();

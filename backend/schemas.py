@@ -50,6 +50,40 @@ class SyntheticTextRequest(BaseModel):
     synthetic_only: Literal[True]
 
 
+class PDFReportInstruction(BaseModel):
+    type: str = Field(default="Note", max_length=100)
+    text: str = Field(max_length=4_000)
+
+
+class PDFReportRecommendation(BaseModel):
+    type: str = Field(max_length=40)
+    code: str = Field(max_length=60)
+    description: str = Field(max_length=1_000)
+    evidence: str = Field(default="", max_length=4_000)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    retrieval_score: float | None = Field(default=None, ge=0, le=1)
+    source: dict[str, str] = Field(default_factory=dict)
+    catalog_version: str | None = Field(default=None, max_length=40)
+    source_file: str | None = Field(default=None, max_length=500)
+    source_location: str | None = Field(default=None, max_length=200)
+    instructions: list[PDFReportInstruction] = Field(default_factory=list, max_length=100)
+    validation: dict[str, object] = Field(default_factory=dict)
+
+
+class DemoPDFReportRequest(BaseModel):
+    id: str = Field(pattern=r"^DEMO-[A-Fa-f0-9]{8}$")
+    demo_only: Literal[True]
+    source: Literal["synthetic_demo"]
+    status: str = Field(max_length=40)
+    document_name: str = Field(max_length=500)
+    created_at: str | None = Field(default=None, max_length=80)
+    overall_confidence: float = Field(ge=0, le=100)
+    recommendations: list[PDFReportRecommendation] = Field(max_length=500)
+    extracted: dict[str, object] = Field(default_factory=dict)
+    clinical_context: dict[str, object] = Field(default_factory=dict)
+    gaps: list[str] = Field(default_factory=list, max_length=200)
+
+
 class DecisionRequest(BaseModel):
     decision: str
     note: str = ''

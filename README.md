@@ -51,7 +51,7 @@ To import the supplied 2027 ICD-10-CM descriptions, pass the folder containing `
 python scripts/prepare_data.py "C:\path\to\Code Descriptions"
 ```
 
-The generated catalog is loaded at application startup and is included in the Docker image. Catalogs are versioned JSON reference data rather than rows in the user/workflow SQLite database. The analysis pipeline is deterministic phrase matching, not an AI model or a certified coding engine; the displayed match score only indicates a phrase match and is not a probability of coding accuracy. A qualified coder must verify every recommendation against current official references and payer/facility rules.
+The generated catalog is loaded at application startup and is included in the Docker image. Catalogs are versioned JSON reference data rather than rows in the user SQLite database. The analysis pipeline is deterministic phrase matching, not an AI model or a certified coding engine; the displayed match score only indicates a phrase match and is not a probability of coding accuracy. A qualified coder must verify every recommendation against current official references and payer/facility rules.
 
 ## Deploy with Docker
 
@@ -87,7 +87,7 @@ This is a research prototype. Clinical accuracy has not been established through
 
 ## Classroom prototype setup
 
-The analysis workflow is a research prototype: rule-based clinical context extraction, hybrid lexical/index/semantic retrieval, optional loopback-only Ollama reasoning, and a LangGraph sequence that always ends in required human review. Clinical accuracy has not been established by coder-adjudicated evaluation.
+The analysis experience is a research prototype: deterministic clinical context extraction and catalog retrieval, followed by required human review. Clinical accuracy has not been established by coder-adjudicated evaluation.
 
 **Ollama setup (optional):** Install Ollama locally, then pull a reasoning model and an embedding model, for example `ollama pull qwen2.5:3b` and `ollama pull nomic-embed-text`. Set `LOCAL_MODEL_NAME=qwen2.5:3b` and `OLLAMA_EMBEDDING_MODEL=nomic-embed-text` in `.env`. Keep `LOCAL_MODEL_URL` on loopback (`http://127.0.0.1:11434` by default); the client rejects non-loopback hosts so note text is not sent to a remote model endpoint. `GET /api/model-status` reports local connection/model availability without submitting note text.
 
@@ -106,7 +106,7 @@ python -c "import os; from huggingface_hub import snapshot_download; snapshot_do
 $env:CLINICAL_NLP_MODEL="$env:USERPROFILE\.cache\medibridge\biobert_diseases_ner"
 ```
 
-The download fetches model files only; inference is configured with `local_files_only=True`, so clinical text is not sent to Hugging Face. Model detections include model confidence and provenance, while context attributes are still assigned by the existing local rules. Missing dependencies or model files are surfaced in the workflow and rule-based extraction continues. The model's training corpus and confidence do not establish clinical validity; all results require coder review.
+The download fetches model files only; inference is configured with `local_files_only=True`, so clinical text is not sent to Hugging Face. Model detections include model confidence and provenance, while context attributes are still assigned by the existing local rules. Missing dependencies or model files are surfaced in the interface and rule-based extraction continues. The model's training corpus and confidence do not establish clinical validity; all results require coder review.
 
 When both optional model settings are blank, the app performs deterministic suggestions and displays that model reasoning/semantic retrieval are not configured. No model downloads automatically. `python scripts/benchmark_local_models.py` uses synthetic examples only and does not establish clinical quality.
 
@@ -134,4 +134,4 @@ The importer preserves the 2027 hierarchy, instruction notes, and source locatio
 - Frontend: HTML, CSS, vanilla JavaScript
 - Backend: FastAPI + Python
 - Storage: SQLite
-- Workflow: documentation analysis → reference lookup → validation → human coder review
+- Review process: documentation analysis → reference lookup → human coder review

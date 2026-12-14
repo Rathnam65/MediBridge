@@ -68,6 +68,11 @@ def test_authentication_and_case_ownership_are_enforced(tmp_path, monkeypatch):
         assert due_notifications['notifications'][0]['category'] == 'due_today'
         assert len(coder.get('/api/cases').json()) == 1
         assert coder.get(f'/api/cases/{case_id}').json()['gaps'] == created.json()['case']['gaps']
+        report = coder.get(f'/api/cases/{case_id}/report.pdf')
+        assert report.status_code == 200
+        assert report.headers['content-type'] == 'application/pdf'
+        assert report.headers['content-disposition'].startswith('attachment; filename=')
+        assert report.content.startswith(b'%PDF-')
         assert coder.post(
             f'/api/cases/{case_id}/decision',
             json={'decision': 'Validated', 'note': 'Reviewed against the applicable reference.'},
@@ -83,6 +88,7 @@ def test_authentication_and_case_ownership_are_enforced(tmp_path, monkeypatch):
         assert second_signup.status_code == 200
         assert other_coder.get('/api/cases').json() == []
         assert other_coder.get(f'/api/cases/{case_id}').status_code == 404
+        assert other_coder.get(f'/api/cases/{case_id}/report.pdf').status_code == 404
         assert other_coder.post(
             f'/api/cases/{case_id}/decision',
             json={'decision': 'Validated'},
@@ -260,6 +266,42 @@ def test_txt_and_pdf_uploads_are_processed_as_authenticated_cases(tmp_path, monk
     assert all('hypertension' in row['text'].casefold() for row in persisted)
 
 
+def test_synthetic_demo_report_is_downloaded_without_persisting_case(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, 'DB', tmp_path / 'demo-report.sqlite')
+    monkeypatch.setitem(main.settings, 'synthetic_demo_enabled', True)
+    database.init_db()
+    payload = {
+        'id': 'DEMO-1234ABCD',
+        'demo_only': True,
+        'source': 'synthetic_demo',
+        'status': 'Review',
+        'document_name': 'Synthetic sample',
+        'overall_confidence': 70,
+        'recommendations': [{
+            'type': 'ICD-10-CM',
+            'code': 'I10',
+            'description': 'Essential hypertension',
+            'evidence': 'Fictional example only',
+            'confidence': 0.9,
+        }],
+        'extracted': {},
+        'clinical_context': {},
+        'gaps': [],
+    }
+
+    with TestClient(app) as client:
+        response = client.post('/api/demo/report.pdf', json=payload)
+
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/pdf'
+    assert 'MediBridge-Preview-1234ABCD.pdf' in response.headers['content-disposition']
+    assert response.content.startswith(b'%PDF-')
+    connection = database.conn()
+    saved_cases = connection.execute('SELECT COUNT(*) AS count FROM cases').fetchone()['count']
+    connection.close()
+    assert saved_cases == 0
+
+
 def test_clinical_analysis_is_disabled_without_explicit_approval(tmp_path, monkeypatch):
     monkeypatch.setattr(database, 'DB', tmp_path / 'medibridge-test.db')
     monkeypatch.setitem(main.settings, 'clinical_data_approved', False)
@@ -422,12 +464,7 @@ def test_public_synthetic_inputs_are_ephemeral_and_require_confirmation(tmp_path
             recommendation['type']
             for recommendation in text_response.json()['case']['recommendations']
         }
-        workflow = text_response.json()['case']['workflow']
-        assert workflow['engine'] == 'LangGraph'
-        assert [node['id'] for node in workflow['nodes']] == [
-            'parse', 'retrieve', 'reason', 'validate',
-        ]
-        assert workflow['human_review_required'] is True
+        assert 'workflow' not in text_response.json()['case']
         assert client.post('/api/demo/analyze/text', json={
             'text': 'Synthetic note: patient has hypertension.',
         }).status_code == 422
@@ -487,10 +524,8 @@ def test_docx_upload_persists_extracted_source_locations(tmp_path, monkeypatch):
     assert response.json()['case']['source_locations'] == [
         {'paragraph': 1, 'start': 0, 'end': len('Patient has hypertension and diabetes.')}
     ]
-    assert response.json()['case']['workflow']['model_status'] == 'unconfigured'
     assert stored.status_code == 200
-    assert stored.json()['workflow']['name'] == 'LangGraph analysis workflow'
-    assert stored.json()['workflow']['engine'] == 'LangGraph'
+    assert 'workflow' not in stored.json()
 
 
 def test_signed_in_fictional_practice_cases_are_saved_for_coder_review(tmp_path, monkeypatch):

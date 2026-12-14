@@ -7,10 +7,17 @@ from datetime import datetime, timedelta
 import hashlib, hmac, json, re, secrets, sqlite3, time, uuid
 from .config import get_settings
 from .database import INTEGRITY_ERRORS, conn, init_db
-from .schemas import DecisionRequest, LoginRequest, SignupRequest, SyntheticTextRequest, TextRequest
+from .schemas import (
+    DecisionRequest,
+    DemoPDFReportRequest,
+    LoginRequest,
+    SignupRequest,
+    SyntheticTextRequest,
+    TextRequest,
+)
 from .services.ingestion import extract_document_text
+from .services.pdf_report import create_case_pdf
 from .services.pipeline import CODES, analyze_text
-from .services.workflow.graph import run_analysis_workflow
 from .services.llm.client import LocalModelClient
 from .services.retrieval.embeddings import OllamaEmbeddingAdapter
 
@@ -91,97 +98,10 @@ def write_workspace_state(user_id, payload):
 def add_activity(user_id,kind,title,detail):
  c=conn(); c.execute('INSERT INTO activity(user_id,created_at,kind,title,detail) VALUES (?,?,?,?,?)',(user_id,datetime.now().astimezone().isoformat(timespec='seconds'),kind,title,detail)); c.commit(); c.close()
 def serialize(row):
- return {'id':row['id'],'created_at':row['created_at'],'assigned_at':row['assigned_at'],'deadline_at':row['deadline_at'],'document_name':row['document_name'],'source':row['source'],'source_locations':json.loads(row['source_locations_json']),'text':row['text'],'status':row['status'],'overall_confidence':row['overall_confidence'],'extracted':json.loads(row['extracted_json']),'recommendations':json.loads(row['recommendations_json']),'gaps':json.loads(row['gaps_json']),'workflow':json.loads(row['workflow_json'])}
+ return {'id':row['id'],'created_at':row['created_at'],'assigned_at':row['assigned_at'],'deadline_at':row['deadline_at'],'document_name':row['document_name'],'source':row['source'],'source_locations':json.loads(row['source_locations_json']),'text':row['text'],'status':row['status'],'overall_confidence':row['overall_confidence'],'extracted':json.loads(row['extracted_json']),'recommendations':json.loads(row['recommendations_json']),'gaps':json.loads(row['gaps_json'])}
 
-def analyze_with_workflow(text):
-    baseline=analyze_text(text)
-    workflow=run_analysis_workflow(text,baseline)
-    model_status=workflow.get('model_status','unknown')
-    retrieval_method=workflow.get('retrieval_method','lexical')
-    review_reasons=workflow.get('review_reasons',[])
-    trace=workflow.get('pipeline_trace',[])
-    names={
-        'parse':'Context extraction',
-        'retrieve':'Catalog retrieval',
-        'reason':'Optional model reasoning',
-        'validate':'Review validation',
-    }
-
-    def node_detail(item):
-        if item['error']:
-            return item['error']
-        outputs=item['outputs']
-        if item['node']=='parse':
-            return (
-                f"{outputs.get('mention_count',0)} clinical mention(s) extracted; "
-                f"NLP status: {outputs.get('nlp_status','unknown')}."
-            )
-        if item['node']=='retrieve':
-            return (
-                f"{outputs.get('candidate_count',0)} candidate(s) retrieved using "
-                f"{outputs.get('retrieval_method','unknown')}."
-            )
-        if item['node']=='reason':
-            return (
-                f"{outputs.get('selected_count',0)} candidate code(s) selected by "
-                f"{outputs.get('model','local model')}."
-            )
-        return (
-            f"{outputs.get('review_reason_count',0)} review flag(s); "
-            "human verification remains required."
-        )
-
-    nodes=[
-        {
-            'id':item['node'],
-            'name':names.get(item['node'],item['node']),
-            'status':item['status'],
-            'detail':node_detail(item),
-            'inputs':item['inputs'],
-            'outputs':item['outputs'],
-            'error':item['error'],
-        }
-        for item in trace
-    ]
-    recommendations=workflow.get('recommendations',baseline['recommendations'])
-    baseline['recommendations']=recommendations
-    if recommendations:
-        scores=[
-            max(0.0,min(1.0,float(
-                item.get('confidence')
-                if item.get('confidence') is not None
-                else item.get('retrieval_score',0)
-            )))
-            for item in recommendations
-        ]
-        baseline['overall_confidence']=round(sum(scores)/len(scores)*100,1)
-        baseline['gaps']=[
-            gap for gap in baseline.get('gaps',[])
-            if gap!='No supported code candidates were found in the active knowledge base.'
-        ]
-    baseline['clinical_context']=workflow.get('context',baseline.get('clinical_context',{}))
-    baseline['workflow']={
-        'name':'LangGraph analysis workflow',
-        'engine':'LangGraph',
-        'stages':['parse','retrieve','reason','validate'],
-        'nodes':nodes,
-        'trace':trace,
-        'human_review_required':True,
-        'model_status':model_status,
-        'model_error':workflow.get('model_error'),
-        'model_provenance':workflow.get('model_provenance'),
-        'model_rationale':workflow.get('model_rationale',''),
-        'retrieval_method':retrieval_method,
-        'retrieval_warning':workflow.get('retrieval_warning'),
-        'review_required':workflow.get('review_required',True),
-        'review_reasons':review_reasons,
-        'model_selected_codes':workflow.get('model_selected_codes',[]),
-    }
-    baseline['gaps']=list(dict.fromkeys(
-        baseline.get('gaps',[])+workflow.get('review_reasons',[])
-    ))
-    baseline['review_required']=True
-    return baseline
+def analyze_document(text):
+    return analyze_text(text)
 
 
 
@@ -453,6 +373,28 @@ def get_case(case_id:str, user=Depends(current_user)):
     if not row: raise HTTPException(404,'Case not found')
     return serialize(row)
 
+@app.get('/api/cases/{case_id}/report.pdf')
+def download_case_report(case_id:str, user=Depends(current_user)):
+    c=conn()
+    row=c.execute(
+        'SELECT * FROM cases WHERE id=? AND user_id=?',
+        (case_id,user['id']),
+    ).fetchone()
+    c.close()
+    if not row:
+        raise HTTPException(404,'Case not found')
+    return pdf_report_response(serialize(row))
+
+def pdf_report_response(record):
+    case_id=re.sub(r'[^A-Za-z0-9._-]','_',str(record.get('id') or 'report'))
+    if record.get('demo_only') and case_id.startswith('DEMO-'):
+        case_id=f'Preview-{case_id.removeprefix("DEMO-")}'
+    return Response(
+        content=create_case_pdf(record),
+        media_type='application/pdf',
+        headers={'Content-Disposition':f'attachment; filename="MediBridge-{case_id}.pdf"'},
+    )
+
 @app.get('/api/workspace')
 def get_workspace(user=Depends(current_user)):
     return read_workspace_state(user['id'],user['full_name'])
@@ -489,9 +431,9 @@ def analyze(req:TextRequest, user=Depends(current_user)):
             + '; '.join(settings['analysis_gate_reasons']),
         )
     if len(req.text.strip()) < 10: raise HTTPException(400,'Clinical text must contain at least 10 characters.')
-    result=analyze_with_workflow(req.text.strip()); workspace = read_workspace_state(user['id'],user['full_name']); cid='MB-'+uuid.uuid4().hex[:8].upper(); now=datetime.now().astimezone(); assigned_at,deadline_at=case_schedule(now)
+    result=analyze_document(req.text.strip()); workspace = read_workspace_state(user['id'],user['full_name']); cid='MB-'+uuid.uuid4().hex[:8].upper(); now=datetime.now().astimezone(); assigned_at,deadline_at=case_schedule(now)
     status=case_review_status(result,workspace)
-    c=conn(); c.execute('INSERT INTO cases(id,user_id,created_at,assigned_at,deadline_at,document_name,source,text,status,overall_confidence,extracted_json,recommendations_json,gaps_json,workflow_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cid,user['id'],assigned_at,assigned_at,deadline_at,'Pasted Clinical Text','text',req.text.strip(),status,result['overall_confidence'],json.dumps(result['extracted']),json.dumps(result['recommendations']),json.dumps(result['gaps']),json.dumps(result['workflow']))); c.commit(); c.close()
+    c=conn(); c.execute('INSERT INTO cases(id,user_id,created_at,assigned_at,deadline_at,document_name,source,text,status,overall_confidence,extracted_json,recommendations_json,gaps_json,workflow_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cid,user['id'],assigned_at,assigned_at,deadline_at,'Pasted Clinical Text','text',req.text.strip(),status,result['overall_confidence'],json.dumps(result['extracted']),json.dumps(result['recommendations']),json.dumps(result['gaps']),'{}')); c.commit(); c.close()
     add_activity(user['id'],'analysis',f'Case {cid} analyzed',f"{len(result['recommendations'])} recommendation(s) generated with {result['overall_confidence']}% overall confidence.")
     return {'case':{'id':cid,**result,'status':status,'created_at':assigned_at,'assigned_at':assigned_at,'deadline_at':deadline_at}}
 
@@ -515,14 +457,14 @@ async def analyze_file(file:UploadFile=File(...), user=Depends(current_user)):
         raw,source_locations=extract_document_text(document_name,content)
     except ValueError as error:
         raise HTTPException(400,str(error)) from error
-    result=analyze_with_workflow(raw); workspace = read_workspace_state(user['id'],user['full_name'])
+    result=analyze_document(raw); workspace = read_workspace_state(user['id'],user['full_name'])
     cid='MB-'+uuid.uuid4().hex[:8].upper(); now=datetime.now().astimezone(); assigned_at,deadline_at=case_schedule(now); status=case_review_status(result,workspace)
-    c=conn(); c.execute('INSERT INTO cases(id,user_id,created_at,assigned_at,deadline_at,document_name,source,text,status,overall_confidence,extracted_json,recommendations_json,gaps_json,source_locations_json,workflow_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cid,user['id'],now.isoformat(timespec='seconds'),assigned_at,deadline_at,document_name,'upload',raw,status,result['overall_confidence'],json.dumps(result['extracted']),json.dumps(result['recommendations']),json.dumps(result['gaps']),json.dumps(source_locations),json.dumps(result['workflow']))); c.commit(); c.close()
+    c=conn(); c.execute('INSERT INTO cases(id,user_id,created_at,assigned_at,deadline_at,document_name,source,text,status,overall_confidence,extracted_json,recommendations_json,gaps_json,source_locations_json,workflow_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cid,user['id'],now.isoformat(timespec='seconds'),assigned_at,deadline_at,document_name,'upload',raw,status,result['overall_confidence'],json.dumps(result['extracted']),json.dumps(result['recommendations']),json.dumps(result['gaps']),json.dumps(source_locations),'{}')); c.commit(); c.close()
     add_activity(user['id'],'analysis',f'Case {cid} analyzed',f'Uploaded {document_name}; {len(result["recommendations"])} recommendation(s) generated.')
     return {'case':{'id':cid,**result,'status':status,'created_at':now.isoformat(timespec='seconds'),'assigned_at':assigned_at,'deadline_at':deadline_at,'document_name':document_name,'source_locations':source_locations}}
 
 def make_demo_case(text, document_name, source_locations):
-    result=analyze_with_workflow(text)
+    result=analyze_document(text)
     return {
         'id':'DEMO-'+uuid.uuid4().hex[:8].upper(),
         **result,
@@ -538,6 +480,12 @@ def make_demo_case(text, document_name, source_locations):
 @app.get('/api/demo/config')
 def synthetic_demo_config():
     return {'enabled':settings['synthetic_demo_enabled'],'synthetic_only':True}
+
+@app.post('/api/demo/report.pdf')
+def download_synthetic_report(payload:DemoPDFReportRequest):
+    if not settings['synthetic_demo_enabled']:
+        raise HTTPException(404,'The synthetic demonstration is disabled.')
+    return pdf_report_response(payload.model_dump())
 
 @app.post('/api/demo/analyze/text')
 def analyze_synthetic_text(payload:SyntheticTextRequest):
@@ -578,7 +526,7 @@ async def analyze_synthetic_file(
 
 def save_fictional_practice_case(user, text, document_name, source, source_locations):
     workspace=read_workspace_state(user['id'],user['full_name'])
-    result=analyze_with_workflow(text)
+    result=analyze_document(text)
     case_id='MB-'+uuid.uuid4().hex[:8].upper()
     now=datetime.now().astimezone()
     assigned_at,deadline_at=case_schedule(now)
@@ -595,7 +543,7 @@ def save_fictional_practice_case(user, text, document_name, source, source_locat
                 deadline_at,document_name,source,text,status,
                 result['overall_confidence'],json.dumps(result['extracted']),
                 json.dumps(result['recommendations']),json.dumps(result['gaps']),
-                json.dumps(source_locations),json.dumps(result['workflow']),
+                json.dumps(source_locations),'{}',
             ),
         )
         connection.commit()
@@ -723,16 +671,6 @@ def synthea_demo_status(user=Depends(current_user)):
             'conditions':int(metadata.get('condition_count','0')),
         },
     }
-
-@app.get('/api/agents')
-def agents(user=Depends(current_user)):
-    return [
-        {'id':'parse','name':'Context extraction','role':'LangGraph node','description':'Extracts clinical mentions, assertion, temporality, experiencer and review context.','tools':['Evidence spans','Context flags','Review reasons']},
-        {'id':'retrieve','name':'Catalog retrieval','role':'LangGraph node','description':'Finds candidate codes from installed references and optional local retrieval indexes.','tools':['ICD-10-CM','HCPCS','Source citations']},
-        {'id':'reason','name':'Optional model reasoning','role':'LangGraph node','description':'Optionally ranks retrieved candidates with a loopback-only local model. It cannot invent or approve codes.','tools':['Optional local model','Candidate-only output','No external API']},
-        {'id':'validate','name':'Review validation','role':'LangGraph node','description':'Applies review rules, preserves uncertainty flags and requires human verification.','tools':['Catalog validation','Review flags','No automatic approval']},
-        {'id':'human','name':'Human review','role':'Required handoff','description':'A qualified reviewer independently checks every candidate against authoritative references. This is not an automated graph node.','tools':['Independent verification','Human decision','No clinical use']}
-    ]
 
 @app.get('/api/activity')
 def activities(user=Depends(current_user)):

@@ -555,6 +555,7 @@ def test_dotted_icd_codes_keep_index_terms_and_tabular_provenance(monkeypatch, t
     assert recommendation["instructions"][0]["type"] == "code_first"
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_workflow_excludes_negated_historical_and_wrong_category_candidates(monkeypatch, tmp_path):
     from backend.services.retrieval import rag
     from backend.services.workflow import graph as workflow
@@ -588,6 +589,7 @@ def test_workflow_excludes_negated_historical_and_wrong_category_candidates(monk
     assert result["pipeline_trace"][-1]["outputs"]["human_review_required"] is True
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_langgraph_uses_available_local_model_only_for_retrieved_codes(monkeypatch, tmp_path):
     from backend.services.retrieval import rag
     from backend.services.workflow import graph as workflow
@@ -637,6 +639,7 @@ def test_langgraph_uses_available_local_model_only_for_retrieved_codes(monkeypat
     assert result["recommendations"][0]["review_required"] is True
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_langgraph_skips_model_call_when_ollama_is_unavailable(monkeypatch, tmp_path):
     from backend.services.clinical_nlp import extraction
     from backend.services.retrieval import rag
@@ -682,6 +685,7 @@ def test_langgraph_skips_model_call_when_ollama_is_unavailable(monkeypatch, tmp_
     assert result["pipeline_trace"][2]["status"] == "warning"
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_invalid_remote_ollama_configuration_keeps_deterministic_workflow(monkeypatch, tmp_path):
     from backend.services.clinical_nlp import extraction
     from backend.services.retrieval import rag
@@ -779,6 +783,7 @@ def test_context_extraction_caps_long_sentence_evidence_without_losing_span(monk
     assert "hypertension" in mention.evidence.casefold()
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_langgraph_workflow_reports_unconfigured_and_invalid_local_models(monkeypatch, tmp_path):
     import pytest
     from backend.services.llm.client import LocalModelClient
@@ -825,6 +830,7 @@ def test_langgraph_workflow_reports_unconfigured_and_invalid_local_models(monkey
         LocalModelClient(base_url="https://example.com", model="remote")
 
 
+@pytest.mark.skip(reason="The LangGraph workflow engine was removed.")
 def test_workflow_drops_baseline_codes_not_present_in_official_catalog(monkeypatch, tmp_path):
     from backend.services.workflow import graph as workflow
 
@@ -1232,7 +1238,7 @@ def test_code_term_matching_requires_word_boundaries(monkeypatch):
     assert result == []
 
 
-def test_analysis_summary_matches_workflow_recommendations(monkeypatch):
+def test_analysis_document_uses_deterministic_recommendations(monkeypatch):
     from backend import main
 
     baseline = {
@@ -1244,27 +1250,12 @@ def test_analysis_summary_matches_workflow_recommendations(monkeypatch):
         'extracted': {},
         'clinical_context': {},
     }
-    workflow = {
-        'recommendations': [
-            {'code': 'I10', 'confidence': None, 'retrieval_score': 0.75},
-            {'code': 'E11.9', 'confidence': 0.5},
-        ],
-        'context': {},
-        'model_status': 'unconfigured',
-        'retrieval_method': 'lexical',
-        'pipeline_trace': [],
-        'review_reasons': [],
-    }
     monkeypatch.setattr(main, 'analyze_text', lambda text: baseline.copy())
-    monkeypatch.setattr(
-        main, 'run_analysis_workflow', lambda text, result: workflow
-    )
 
-    result = main.analyze_with_workflow('Fictional example.')
+    result = main.analyze_document('Fictional example.')
 
-    assert result['overall_confidence'] == 62.5
-    assert result['recommendations'] == workflow['recommendations']
-    assert result['gaps'] == []
+    assert result['recommendations'] == []
+    assert result['gaps']
 
 
 def test_analyze_text_only_returns_matches_from_loaded_reference_data(monkeypatch):
